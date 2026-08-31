@@ -1,0 +1,6 @@
+.pi
+wsgidav.yaml
+share/
+.venv/
+__pycache__/
+.env*

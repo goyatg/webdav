@@ -1,0 +1,6 @@
+[project]
+name = "webdav"
+version = "0.1.0"
+description = "WsgiDAV server behind nginx"
+requires-python = ">=3.11"
+dependencies = ["wsgidav>=4.3.5", "cheroot>=10"]
