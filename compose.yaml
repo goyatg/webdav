@@ -1,0 +1,36 @@
+# WebDAV — single-VPS deployment.
+#
+# Topology:  VPS nginx (TLS) -> 127.0.0.1:$PORT webdav (WsgiDAV; default 8889).
+#
+# Deploys:   build then recreate the container. wsgidav.yaml and share/ are
+#            bind-mounted from the host checkout, never baked into the image.
+#            Never `docker compose up -d` bare — use the build+up command.
+
+# Bounded container logs. Without this the service writes to an unbounded
+# json-file.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "3"
+
+services:
+  webdav:
+    build:
+      context: .
+    container_name: webdav
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      PORT: ${PORT:-8889}
+    ports:
+      - "127.0.0.1:${PORT:-8889}:${PORT:-8889}"
+    volumes:
+      - ./wsgidav.yaml:/app/wsgidav.yaml:ro
+      - ./share:/app/share
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import os, socket; socket.create_connection(('127.0.0.1', int(os.environ['PORT'])), 3).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s

@@ -1,0 +1,15 @@
+.env*
+.git
+.pi
+.venv
+**/__pycache__
+**/*.pyc
+.DS_Store
+
+# secrets + data are mounted at runtime, never built into the image
+wsgidav.yaml
+share/
+
+README.md
+Dockerfile
+compose.yaml
