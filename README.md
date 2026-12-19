@@ -1,55 +1,66 @@
 # WebDAV server (WsgiDAV + uv)
 
-WebDAV server bound to `127.0.0.1:8889`, fronted by the VPS nginx (TLS).
+A personal WebDAV share, deployed as a [Plume](https://github.com/goyatg/plume)
+app behind the platform's nginx and Cloudflare Tunnel.
+
+## App contract
+
+- **Port** — `EXPOSE 8889`, WsgiDAV listens on `0.0.0.0:8889`.
+- **Data** — `/data` is the only persistent path; the share is `/data/share`.
+- **Config** — env vars set with `plume config:set`:
+
+| Variable | Meaning |
+|---|---|
+| `WEBDAV_USER` | the one account allowed to read and write the share |
+| `WEBDAV_PASSWORD` | its password (digest and basic auth) |
+
+The container renders `/tmp/wsgidav.json` from these at start. Without both
+variables it exits before binding, so a misconfigured deploy fails its health
+gate instead of serving anonymously.
 
 ## Files
 
-- `wsgidav.yaml` — server config (contains the password; **gitignored**, mounted
-  read-only into the container)
-- `run.sh` — local dev start script
-- `share/` — files served over WebDAV (bind-mounted into the container)
-- `Dockerfile`, `compose.yaml`, `.dockerignore` — production container
+- `Dockerfile`, `entrypoint.py`, `healthcheck.py` — the image
+- `pyproject.toml`, `uv.lock` — the WsgiDAV dependency
+- `share/` — local dev data only (**gitignored**; production data lives in the
+  app's `/data` volume)
 
-## Setup
+## Deploy (Plume)
 
-1. Set a real password in `wsgidav.yaml` (replace `CHANGE_ME`). Generate one:
-   `openssl rand -base64 24`
-2. Add a location block to your nginx server proxying `https://your-domain/dav/`
-   to `http://127.0.0.1:8889/` (or your `PORT`; trailing slash strips the
-   prefix), then `nginx -t && systemctl reload nginx`
+```sh
+plume apps:create webdav --from https://github.com/goyatg/webdav.git
+plume config:set webdav WEBDAV_USER gourav
+plume config:set webdav WEBDAV_PASSWORD        # value on stdin
+plume deploy webdav
+plume domains:add webdav <host> --public       # WebDAV clients cannot do Cloudflare Access
+```
+
+`--public` is required: the app does its own digest auth, and Finder, rclone
+and friends cannot complete a Google login.
 
 ## Run locally
 
-```bash
-./run.sh
+```sh
+docker build -t webdav-dev .
+docker run --rm -p 127.0.0.1:8889:8889 \
+  -e WEBDAV_USER=gourav -e WEBDAV_PASSWORD=dev \
+  -v "$PWD/share:/data/share" webdav-dev
 ```
 
-## Deploy
-
-The container listens on `0.0.0.0:$PORT` internally and publishes only
-`127.0.0.1:$PORT:$PORT` on the host. `PORT` defaults to `8889`; set it in the
-environment or `.env` to change it. `wsgidav.yaml` and `share/` stay on the host
-and are bind-mounted; neither is baked into the image. Complete Setup first:
-both must exist on the host before the first `docker compose up`.
-
-```bash
-docker compose build --pull
-docker compose up -d --remove-orphans --wait --wait-timeout 60
-```
-
-`dir_browser` is enabled in `wsgidav.yaml`, so the share is browsable in a
-browser at `https://your-domain/dav/`.
+`dir_browser` is enabled, so the share is browsable in a browser at
+`http://127.0.0.1:8889/` once you sign in.
 
 ## Clients
 
-- macOS Finder: Cmd+K → `https://your-domain/dav/`
+- macOS Finder: Cmd+K → `https://<host>/`
 - rclone: `rclone config` → webdav remote → vendor "Other"
 - Cyberduck / WinSCP / Windows WebDAV all work (digest auth)
 
 ## Security notes
 
-- The container publishes only on loopback — nothing reachable without passing
-  nginx/TLS
-- Digest auth: password hash challenge, no cleartext credential on the wire
-- `wsgidav.yaml` holds the password — keep it chmod 600 on the VPS, never commit it
-- HTTPS via nginx is mandatory (basic-style auth traffic + file contents)
+- Digest and basic auth both accepted, digest preferred; TLS terminates at
+  Cloudflare, so credentials never cross the wire in clear text.
+- The password lives only in the app's env and in the 0600 `/tmp/wsgidav.json`
+  rendered at start; rotate with `plume config:set webdav WEBDAV_PASSWORD`.
+- The hostname is public (no Cloudflare Access) by necessity; the app's own
+  auth is the only gate, so keep the password strong.

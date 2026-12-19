@@ -1,4 +1,9 @@
-# --- Runtime image (uv + WsgiDAV) ---
+# WebDAV (WsgiDAV) on Plume.
+#
+# App contract: EXPOSE one port and listen on 0.0.0.0; /data is the only
+# persistent path; configuration arrives as env vars (WEBDAV_USER,
+# WEBDAV_PASSWORD) set with `plume config:set`. Nothing is bind-mounted and
+# no secret is baked into an image layer.
 FROM python:3.14-slim AS runtime
 COPY --from=ghcr.io/astral-sh/uv:0.9 /uv /uvx /usr/local/bin/
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy \
@@ -7,14 +12,14 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project
-# wsgidav.yaml holds the password and share/ holds the files: neither is baked
-# into the image, both are bind-mounted at runtime. uid 1000 matches the deploy
-# user on the VPS so share/ is readable/writable.
-RUN useradd --uid 1000 --create-home appuser
+COPY entrypoint.py healthcheck.py ./
+# uid 1000 matches the deploy user. /data is created and chowned here so Docker
+# copies that ownership into the fresh named volume on first mount.
+RUN useradd --uid 1000 --create-home appuser \
+    && mkdir -p /data/share \
+    && chown -R 1000:1000 /data
 USER appuser
-# Default listen port; override with the PORT environment variable at runtime.
-ENV PORT=8889
 EXPOSE 8889
-# The config file binds 127.0.0.1 for host-only dev; inside a container it must
-# listen on all interfaces for the loopback-only published port to reach it.
-CMD ["sh", "-c", "exec /app/.venv/bin/wsgidav -c /app/wsgidav.yaml --host 0.0.0.0 --port \"${PORT:-8889}\""]
+HEALTHCHECK --interval=10s --timeout=5s --start-period=5s --retries=3 \
+    CMD ["python3", "/app/healthcheck.py"]
+ENTRYPOINT ["python3", "/app/entrypoint.py"]

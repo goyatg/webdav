@@ -6,10 +6,8 @@
 **/*.pyc
 .DS_Store
 
-# secrets + data are mounted at runtime, never built into the image
+# secrets and data live outside the image
 wsgidav.yaml
 share/
 
 README.md
-Dockerfile
-compose.yaml
