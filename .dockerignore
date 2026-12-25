@@ -1,13 +1,9 @@
 .env*
 .git
 .pi
-.venv
-**/__pycache__
-**/*.pyc
 .DS_Store
 
 # secrets and data live outside the image
-wsgidav.yaml
 share/
 
 README.md

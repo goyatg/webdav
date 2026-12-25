@@ -1,11 +1,13 @@
-# WebDAV server (WsgiDAV + uv)
+# WebDAV server (dufs on Plume)
 
 A personal WebDAV share, deployed as a [Plume](https://github.com/goyatg/plume)
-app behind the platform's nginx and Cloudflare Tunnel.
+app behind the platform's nginx and Cloudflare Tunnel. Served by
+[dufs](https://github.com/sigoden/dufs): WebDAV plus a browser UI with
+drag-drop upload and search, from one ~10 MB static binary.
 
 ## App contract
 
-- **Port** — `EXPOSE 8889`, WsgiDAV listens on `0.0.0.0:8889`.
+- **Port** — `EXPOSE 8889`, dufs listens on `0.0.0.0:8889`.
 - **Data** — `/data` is the only persistent path; the share is `/data/share`.
 - **Config** — env vars set with `plume config:set`:
 
@@ -14,14 +16,13 @@ app behind the platform's nginx and Cloudflare Tunnel.
 | `WEBDAV_USER` | the one account allowed to read and write the share |
 | `WEBDAV_PASSWORD` | its password (digest and basic auth) |
 
-The container renders `/tmp/wsgidav.json` from these at start. Without both
-variables it exits before binding, so a misconfigured deploy fails its health
-gate instead of serving anonymously.
+`entrypoint.sh` refuses to start without both variables, so a misconfigured
+deploy fails its health gate instead of serving anonymously. Health is dufs's
+own `/__dufs__/health` endpoint.
 
 ## Files
 
-- `Dockerfile`, `entrypoint.py`, `healthcheck.py` — the image
-- `pyproject.toml`, `uv.lock` — the WsgiDAV dependency
+- `Dockerfile`, `entrypoint.sh` — the image
 - `share/` — local dev data only (**gitignored**; production data lives in the
   app's `/data` volume)
 
@@ -47,20 +48,23 @@ docker run --rm -p 127.0.0.1:8889:8889 \
   -v "$PWD/share:/data/share" webdav-dev
 ```
 
-`dir_browser` is enabled, so the share is browsable in a browser at
-`http://127.0.0.1:8889/` once you sign in.
+Sign in at `http://127.0.0.1:8889/` in a browser to upload or browse files;
+WebDAV clients use the same URL.
 
 ## Clients
 
+- Browser: `https://<host>/` — drag-drop upload, search, folder zip download
 - macOS Finder: Cmd+K → `https://<host>/`
 - rclone: `rclone config` → webdav remote → vendor "Other"
 - Cyberduck / WinSCP / Windows WebDAV all work (digest auth)
+- KOReader / Kindle WebDAV sync: basic or digest auth, plain WebDAV
 
 ## Security notes
 
-- Digest and basic auth both accepted, digest preferred; TLS terminates at
+- Digest and basic auth are both offered, digest first; TLS terminates at
   Cloudflare, so credentials never cross the wire in clear text.
-- The password lives only in the app's env and in the 0600 `/tmp/wsgidav.json`
-  rendered at start; rotate with `plume config:set webdav WEBDAV_PASSWORD`.
+- The password lives only in the app's env; rotate with
+  `plume config:set webdav WEBDAV_PASSWORD`. Digest only works with a
+  plaintext password in the auth rule (dufs's hashed passwords are basic-only).
 - The hostname is public (no Cloudflare Access) by necessity; the app's own
   auth is the only gate, so keep the password strong.
